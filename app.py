@@ -1,7 +1,7 @@
 """Telco Customer Churn Prediction - Streamlit app.
 Run with:  streamlit run app.py
 Needs model.pkl and scaler.pkl (created by capstone_model.ipynb) and the assets/ folder.
-Optional: the Telco churn CSV anywhere in the repo enables the Insights tab charts.
+Optional: Telco_Customer_Churn.csv in the same folder enables the Insights tab charts.
 """
 from pathlib import Path
 
@@ -100,4 +100,137 @@ def risk_tips(r):
     if r["tenure"] <= 12: up.append("New customer (first 12 months is the highest-risk period)")
     elif r["tenure"] >= 48: down.append("Long tenure (4+ years) - loyal customer")
     if r["InternetService"] == "Fiber optic": up.append("Fibre optic internet (42% churn rate, often price-related)")
-    if r["PaymentMethod"] ==
+    if r["PaymentMethod"] == "Electronic check": up.append("Pays by electronic check (45% churn rate)")
+    if r["TechSupport"] == "No" and r["InternetService"] != "No": up.append("No tech support")
+    if r["OnlineSecurity"] == "No" and r["InternetService"] != "No": up.append("No online security")
+    if r["TechSupport"] == "Yes": down.append("Has tech support")
+    if r["OnlineSecurity"] == "Yes": down.append("Has online security")
+    return up, down
+
+
+model, scaler, feature_columns = load_artifacts()
+data = load_data()
+
+# ---------------- sidebar ----------------
+st.sidebar.image(str(BASE / "assets/logo.png"), width=110)
+st.sidebar.title("Churn Predictor")
+threshold = st.sidebar.slider("Decision threshold", 0.1, 0.9, 0.4, 0.05,
+                              help="Flag as 'likely to churn' when probability >= this value. "
+                                   "Lower = catch more churners but more false alarms.")
+st.sidebar.caption("Default 0.4 gives better recall on churners than 0.5.")
+
+st.image(str(BASE / "assets/banner.png"), width="stretch")
+tab_pred, tab_ins, tab_about = st.tabs(["🔮 Predict", "📊 Insights", "ℹ️ About"])
+
+# ---------------- predict ----------------
+with tab_pred:
+    YN = ["Yes", "No"]
+    left, right = st.columns([3, 2], gap="large")
+    with left:
+        with st.form("customer"):
+            t1, t2, t3 = st.tabs(["👤 Customer", "💳 Account & billing", "📡 Services"])
+            with t1:
+                a, b = st.columns(2)
+                gender = a.selectbox("Gender", ["Female", "Male"])
+                senior = b.selectbox("Senior citizen", ["No", "Yes"])
+                partner = a.selectbox("Partner", YN)
+                dependents = b.selectbox("Dependents", YN)
+            with t2:
+                a, b = st.columns(2)
+                tenure = a.slider("Tenure (months)", 0, 72, 12)
+                contract = b.selectbox("Contract", ["Month-to-month", "One year", "Two year"])
+                paperless = a.selectbox("Paperless billing", YN)
+                payment = b.selectbox("Payment method", ["Electronic check", "Mailed check",
+                                                         "Bank transfer (automatic)", "Credit card (automatic)"])
+                monthly = a.number_input("Monthly charges ($)", 18.0, 120.0, 70.0, step=0.5)
+                total = b.number_input("Total charges ($)", 0.0, 9000.0, 840.0, step=10.0)
+            with t3:
+                a, b = st.columns(2)
+                phone = a.selectbox("Phone service", YN)
+                multi = b.selectbox("Multiple lines", ["No", "Yes", "No phone service"])
+                internet = a.selectbox("Internet service", ["Fiber optic", "DSL", "No"])
+                opts = ["No", "Yes", "No internet service"]
+                security = b.selectbox("Online security", opts)
+                backup = a.selectbox("Online backup", opts)
+                protection = b.selectbox("Device protection", opts)
+                support = a.selectbox("Tech support", opts)
+                tv = b.selectbox("Streaming TV", opts)
+                movies = a.selectbox("Streaming movies", opts)
+            submitted = st.form_submit_button("🔮 Predict churn", type="primary", width="stretch")
+        st.caption("Tip: fill all three tabs, then press Predict. Total charges is roughly tenure × monthly charges.")
+
+    with right:
+        if not submitted:
+            st.info("Fill in the customer details and press **Predict churn** to see the result here.")
+        else:
+            raw = pd.DataFrame([{
+                "gender": gender, "SeniorCitizen": 1 if senior == "Yes" else 0, "Partner": partner,
+                "Dependents": dependents, "tenure": tenure, "PhoneService": phone, "MultipleLines": multi,
+                "InternetService": internet, "OnlineSecurity": security, "OnlineBackup": backup,
+                "DeviceProtection": protection, "TechSupport": support, "StreamingTV": tv,
+                "StreamingMovies": movies, "Contract": contract, "PaperlessBilling": paperless,
+                "PaymentMethod": payment, "MonthlyCharges": monthly, "TotalCharges": total}])
+            X = pd.get_dummies(raw, dtype=int).reindex(columns=feature_columns, fill_value=0)
+            prob = float(model.predict_proba(scaler.transform(X))[0, 1])
+
+            st.pyplot(gauge(prob, threshold), width="stretch")
+            st.caption("Dashed line = your decision threshold")
+            c1, c2 = st.columns(2)
+            c1.metric("Churn probability", f"{prob:.1%}")
+            c2.metric("Expected to stay", f"{1 - prob:.1%}")
+            if prob >= threshold:
+                st.markdown("<div class='card high'><b>⚠️ High churn risk</b><br>Consider a retention offer: "
+                            "a longer contract discount, a tech-support bundle, or a loyalty call.</div>", unsafe_allow_html=True)
+            elif prob >= threshold * 0.6:
+                st.markdown("<div class='card mid'><b>🔶 Moderate risk</b><br>Worth monitoring this customer.</div>", unsafe_allow_html=True)
+            else:
+                st.markdown("<div class='card low'><b>✅ Low churn risk</b><br>This customer looks stable.</div>", unsafe_allow_html=True)
+            up, down = risk_tips(raw.iloc[0])
+            with st.expander("What is driving this?", expanded=True):
+                for u in up: st.markdown(f"🔺 {u}")
+                for d_ in down: st.markdown(f"🔹 {d_}")
+                if not up and not down: st.write("No strong risk signals.")
+
+# ---------------- insights ----------------
+with tab_ins:
+    if data is None:
+        st.warning("Data charts need the Telco churn CSV file in the same GitHub repo as app.py (any folder, any name containing 'telco').")
+    else:
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("Customers", f"{len(data):,}")
+        k2.metric("Churn rate", f"{data.ChurnFlag.mean():.1%}")
+        k3.metric("Avg monthly charge", f"${data.MonthlyCharges.mean():.0f}")
+        k4.metric("Avg tenure", f"{data.tenure.mean():.0f} months")
+        cols = st.columns(2)
+        for i, (col, title) in enumerate([("Contract", "Contract type"), ("InternetService", "Internet service"),
+                                          ("PaymentMethod", "Payment method"), ("TechSupport", "Tech support")]):
+            s = (data.groupby(col).ChurnFlag.mean() * 100).sort_values()
+            fig, ax = plt.subplots(figsize=(5, 3))
+            ax.barh(s.index, s.values, color=PURPLE)
+            for y, v in enumerate(s.values): ax.text(v + .5, y, f"{v:.0f}%", va="center")
+            ax.set_title(f"Churn rate by {title}", fontweight="bold"); ax.set_xlim(0, max(s.values) * 1.2)
+            ax.spines[["top", "right"]].set_visible(False)
+            cols[i % 2].pyplot(fig, width="stretch")
+        bins = pd.cut(data.tenure, [-1, 6, 12, 24, 48, 72], labels=["0-6", "7-12", "13-24", "25-48", "49-72"])
+        s = data.groupby(bins, observed=True).ChurnFlag.mean() * 100
+        fig, ax = plt.subplots(figsize=(10, 3))
+        ax.plot(s.index.astype(str), s.values, marker="o", color=PURPLE, lw=3)
+        ax.fill_between(range(len(s)), s.values, alpha=.25, color=PURPLE)
+        ax.set_title("Churn rate by tenure (months)", fontweight="bold"); ax.set_ylabel("%")
+        ax.spines[["top", "right"]].set_visible(False)
+        st.pyplot(fig, width="stretch")
+
+# ---------------- about ----------------
+with tab_about:
+    st.markdown("""
+### About this project
+Predicts whether a telecom customer will **churn** (leave) using the IBM Telco Customer Churn dataset
+([Kaggle](https://www.kaggle.com/datasets/blastchar/telco-customer-churn)).
+
+**Pipeline:** data cleaning → one-hot encoding → `StandardScaler` → 8 classifiers compared
+(Logistic Regression, KNN, SVM, Decision Tree, Random Forest, Gradient Boosting, AdaBoost, Naive Bayes)
+→ best model tuned with 5-fold cross-validation → saved as `model.pkl` and `scaler.pkl`.
+
+**Metrics:** ROC-AUC ≈ 0.85, accuracy ≈ 80% (test set). Because churners are a minority,
+the default decision threshold is 0.4 to catch more of them.
+""")
