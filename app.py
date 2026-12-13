@@ -21,7 +21,7 @@ for _k, _v in {"base": "dark", "primaryColor": "#A855F7", "backgroundColor": "#1
                "secondaryBackgroundColor": "#2A1A4D", "textColor": "#F3E8FF"}.items():
     st._config.set_option(f"theme.{_k}", _v)
 
-st.set_page_config(page_title="Telco Churn Predictor", page_icon=str(BASE / "assets/logo.png"), layout="wide")
+st.set_page_config(page_title="Telco Churn Predictor", page_icon=str(BASE / "logo.png"), layout="wide")
 
 st.markdown("""
 <style>
@@ -112,14 +112,14 @@ model, scaler, feature_columns = load_artifacts()
 data = load_data()
 
 # ---------------- sidebar ----------------
-st.sidebar.image(str(BASE / "assets/logo.png"), width=110)
+st.sidebar.image(str(BASE / "logo.png"), width=110)
 st.sidebar.title("Churn Predictor")
 threshold = st.sidebar.slider("Decision threshold", 0.1, 0.9, 0.4, 0.05,
                               help="Flag as 'likely to churn' when probability >= this value. "
                                    "Lower = catch more churners but more false alarms.")
 st.sidebar.caption("Default 0.4 gives better recall on churners than 0.5.")
 
-st.image(str(BASE / "assets/banner.png"), width="stretch")
+st.image(str(BASE / "banner.png"), width="stretch")
 tab_pred, tab_ins, tab_about = st.tabs(["🔮 Predict", "📊 Insights", "ℹ️ About"])
 
 # ---------------- predict ----------------
